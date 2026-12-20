@@ -1,5 +1,10 @@
 import { HOST } from "@/lib/constants/constants";
-import { getAllDistrictSlugs } from "@/lib/data";
+import {
+  getAllDistrictSlugs,
+  getContentDates,
+  latestDate,
+  sitemapKey,
+} from "@/lib/data";
 import { NextResponse } from "next/server";
 
 // Rebuilt at most once a day (was hourly) — saves function CPU + ISR writes
@@ -17,21 +22,31 @@ function escapeXml(str: string): string {
 
 export async function GET() {
   // One cached MongoDB query for all districts (was one HTTP call per state)
-  const districts = (await getAllDistrictSlugs()) as {
-    state_slug: string;
-    district_slug: string;
-  }[];
+  const [districts, contentDates] = (await Promise.all([
+    getAllDistrictSlugs(),
+    getContentDates(),
+  ])) as [
+    { state_slug: string; district_slug: string; updatedAt?: string }[],
+    Record<string, string>,
+  ];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${districts
   .map(
-    (d: { state_slug: string; district_slug: string }) => `  <url>
-    <loc>${escapeXml(`${HOST}/${d.state_slug}/${d.district_slug}`)}</loc>
-    <lastmod>${new Date().toISOString()}</lastmod>
+    (d: { state_slug: string; district_slug: string; updatedAt?: string }) => {
+      // Real last-change date (record or its content block), never "today"
+      const lastmod = latestDate(
+        d.updatedAt,
+        contentDates[sitemapKey("district", d.state_slug, d.district_slug)],
+      );
+      return `  <url>
+    <loc>${escapeXml(`${HOST}/${d.state_slug}/${d.district_slug}`)}</loc>${lastmod ? `
+    <lastmod>${lastmod}</lastmod>` : ""}
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
-  </url>`,
+  </url>`;
+    },
   )
   .join("\n")}
 </urlset>`;
