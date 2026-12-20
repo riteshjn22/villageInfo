@@ -1,35 +1,55 @@
 import { HOST } from "@/lib/constants/constants";
-import { getStates } from "@/lib/data";
+import {
+  getAllStateSlugs,
+  getContentDates,
+  latestDate,
+  sitemapKey,
+} from "@/lib/data";
 import { MetadataRoute } from "next";
 
 export const revalidate = 86400; // once a day
 
-interface State {
-  _id: string;
-  state: string;
+interface StateSlug {
   state_slug: string;
+  updatedAt?: string;
 }
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const states = await getStates();
-  // deepak start - old code (replaced below):
-  // const stateUrls: MetadataRoute.Sitemap = states.map((state: State) => ({
-  // deepak end - old code
-  // deepak start - new code: guard against getStates() returning a non-array
-  // error object (e.g. on transient DB failure) so the build doesn't crash
+  // Slug + real updatedAt only (was full state documents via getStates()).
+  // lastModified is the real last change of the state or its content block,
+  // never "today" — a daily-changing date made Google/Bing re-crawl everything.
+  const [states, contentDates] = (await Promise.all([
+    getAllStateSlugs(),
+    getContentDates(),
+  ])) as [StateSlug[], Record<string, string>];
+
+  // Guard against a non-array result (e.g. transient DB failure)
   const statesList = Array.isArray(states) ? states : [];
-  const stateUrls: MetadataRoute.Sitemap = statesList.map((state: State) => ({
-    // deepak end - new code
-    url: `${HOST}/${state?.state_slug}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly",
-    priority: 1.0,
-  }));
+
+  const stateUrls: MetadataRoute.Sitemap = statesList.map((state) => {
+    const lastmod = latestDate(
+      state.updatedAt,
+      contentDates[sitemapKey("state", state.state_slug)],
+    );
+    return {
+      url: `${HOST}/${state.state_slug}`,
+      ...(lastmod ? { lastModified: lastmod } : {}),
+      changeFrequency: "monthly",
+      priority: 1.0,
+    };
+  });
+
+  // Home page lists the states, so it changes when any state does
+  const homeLastmod = latestDate(
+    ...statesList.map((s) => s.updatedAt),
+    contentDates[sitemapKey("home")],
+  );
 
   return [
     {
       url: HOST,
-      lastModified: new Date(),
-      changeFrequency: "daily",
+      ...(homeLastmod ? { lastModified: homeLastmod } : {}),
+      changeFrequency: "weekly",
       priority: 1.0,
     },
     ...stateUrls,
