@@ -3,7 +3,6 @@ import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Script from "next/script";
-import Providers from "@/components/Providers";
 
 const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID;
 
@@ -47,11 +46,12 @@ export default function RootLayout({
           />
         </noscript>
 
-        <Providers>
-          <Header />
-          {children}
-          <Footer />
-        </Providers>
+        {/* No SessionProvider here: it polled /api/auth/session every 60s for
+            every visitor (uncached function calls). Only /dashboard needs
+            login, so the provider now lives in app/dashboard/layout.js. */}
+        <Header />
+        {children}
+        <Footer />
 
         <Script
           src="https://cdn.lordicon.com/lordicon.js"
