@@ -3,8 +3,19 @@ import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import LeftSideBar from "@/components/dashboard/leftSideBar";
+import Providers from "@/components/Providers";
 
+// The session provider lives here (not in the root layout) so public pages
+// never call /api/auth/session.
 export default function DashboardLayout({ children }) {
+  return (
+    <Providers>
+      <DashboardShell>{children}</DashboardShell>
+    </Providers>
+  );
+}
+
+function DashboardShell({ children }) {
   const { status } = useSession();
   const router = useRouter();
 
@@ -44,6 +55,12 @@ export default function DashboardLayout({ children }) {
     <main className="mx-auto flex w-full flex-wrap gap-4 p-4 md:max-w-275 md:flex-nowrap">
       <LeftSideBar />
       {children}
+      <button
+        onClick={() => signOut({ callbackUrl: "/" })}
+        className="fixed top-4 right-4 z-[60] rounded bg-red-600 px-4 py-2 text-sm text-white transition hover:bg-red-700"
+      >
+        Logout
+      </button>
     </main>
   );
 }
