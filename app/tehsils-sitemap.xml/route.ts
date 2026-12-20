@@ -1,5 +1,10 @@
 import { HOST } from "@/lib/constants/constants";
-import { getAllTehsilSlugs } from "@/lib/data";
+import {
+  getAllTehsilSlugs,
+  getContentDates,
+  latestDate,
+  sitemapKey,
+} from "@/lib/data";
 import { NextResponse } from "next/server";
 // deepak start - new code: escape XML special characters in slug values so a literal
 // "&" (e.g. the "north_&_middle_andaman" tehsil slug) doesn't produce invalid XML
@@ -19,11 +24,18 @@ export const revalidate = 86400;
 
 export async function GET() {
   // One cached MongoDB query for all tehsils (was ~700 HTTP calls, one per district)
-  const tehsils = (await getAllTehsilSlugs()) as {
-    state_slug: string;
-    district_slug: string;
-    tehsil_slug: string;
-  }[];
+  const [tehsils, contentDates] = (await Promise.all([
+    getAllTehsilSlugs(),
+    getContentDates(),
+  ])) as [
+    {
+      state_slug: string;
+      district_slug: string;
+      tehsil_slug: string;
+      updatedAt?: string;
+    }[],
+    Record<string, string>,
+  ];
 
   // deepak: slug values below are wrapped in escapeXml() to prevent invalid XML
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -34,12 +46,22 @@ ${tehsils
       state_slug: string;
       district_slug: string;
       tehsil_slug: string;
-    }) => `  <url>
-                <loc>${HOST}/${escapeXml(t.state_slug)}/${escapeXml(t.district_slug)}/${escapeXml(t.tehsil_slug)}</loc>
-<lastmod>${new Date().toISOString()}</lastmod>
+      updatedAt?: string;
+    }) => {
+      // Real last-change date (record or its content block), never "today"
+      const lastmod = latestDate(
+        t.updatedAt,
+        contentDates[
+          sitemapKey("tehsil", t.state_slug, t.district_slug, t.tehsil_slug)
+        ],
+      );
+      return `  <url>
+    <loc>${HOST}/${escapeXml(t.state_slug)}/${escapeXml(t.district_slug)}/${escapeXml(t.tehsil_slug)}</loc>${lastmod ? `
+    <lastmod>${lastmod}</lastmod>` : ""}
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
-  </url>`,
+  </url>`;
+    },
   )
   .join("\n")}
 </urlset>`;
